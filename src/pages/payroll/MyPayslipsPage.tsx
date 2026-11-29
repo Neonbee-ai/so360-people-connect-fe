@@ -23,6 +23,7 @@ const MyPayslipsPage: React.FC = () => {
         timezone: settings?.timezone || 'UTC',
     });
     const [payslips, setPayslips] = useState<Payslip[]>([]);
+    const [q, setQ] = useState('');
     const [loading, setLoading] = useState(true);
     const [viewing, setViewing] = useState<Payslip | null>(null);
 
@@ -61,6 +62,7 @@ const MyPayslipsPage: React.FC = () => {
         <>
             <ListPageTemplate trail={[]}
                 title="My Payslips"
+                search={{ value: q, onChange: setQ, placeholder: 'Search payslips' }}
                 description="View and download your payslips"
                 loading={loading}
                 isEmpty={payslips.length === 0}
@@ -73,7 +75,7 @@ const MyPayslipsPage: React.FC = () => {
                 }
             >
                 <Stack gap="default">
-                    {payslips.map(payslip => (
+                    {payslips.filter(p => !q.trim() || `${p.payslip_number} ${p.period_start}`.toLowerCase().includes(q.trim().toLowerCase())).map(payslip => (
                         <Card key={payslip.id} name={`payslip-${payslip.id}`} padding="md" onClick={() => openPayslip(payslip)}>
                             <Cluster gap="default" justify="between" align="center">
                                 <Cluster gap="default" align="center">
