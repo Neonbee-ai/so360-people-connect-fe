@@ -185,7 +185,7 @@ const EmployeeTimesheetsPage: React.FC = () => {
                 fields: [
                     { key: 'person', label: 'Person', type: 'select', options: people.map((p) => ({ value: p.id, label: p.full_name })) },
                     { key: 'status', label: 'Status', type: 'select', options: [{ value: 'draft', label: 'Draft' }, { value: 'submitted', label: 'Submitted' }, { value: 'approved', label: 'Approved' }, { value: 'rejected', label: 'Rejected' }] },
-                    { key: 'dates', label: 'Dates', type: 'daterange' },
+                    { key: 'dates', label: 'Dates', type: 'daterange', default: { start: defaultWeek.from, end: defaultWeek.to } },
                 ],
                 values: {
                     person: personFilter || undefined,
