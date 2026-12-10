@@ -1,4 +1,5 @@
-import { api } from './apiClient';
+import { api, apiContext } from './apiClient';
+import { notifyQuotaExceeded } from './quotaExceeded';
 
 export type DriverDocStatus = 'missing' | 'valid' | 'expiring' | 'expired';
 
@@ -59,7 +60,38 @@ export interface UpsertDriverProfilePayload {
   };
 }
 
+export type DriverScanKind = 'licence' | 'medical';
+
+export interface DriverScanUpload {
+  document_id: string;
+  file_url: string;
+}
+
 export const driverComplianceApi = {
+  async uploadScan(personId: string, kind: DriverScanKind, file: File): Promise<DriverScanUpload> {
+    const body = new FormData();
+    body.append('kind', kind);
+    body.append('file', file);
+    const response = await fetch(`${apiContext.getBaseUrl()}/people/${personId}/driver-compliance/files`, {
+      method: 'POST',
+      headers: api.getHeadersRaw(),
+      body,
+    });
+    await notifyQuotaExceeded(response);
+    const text = await response.text();
+    if (!response.ok) {
+      let message = `Upload failed: ${response.status}`;
+      try {
+        const parsed = JSON.parse(text) as { message?: string | string[] };
+        message = Array.isArray(parsed.message) ? parsed.message.join('; ') : parsed.message || message;
+      } catch {
+        message = text || message;
+      }
+      throw new Error(message);
+    }
+    return JSON.parse(text) as DriverScanUpload;
+  },
+
   async get(personId: string): Promise<DriverProfile> {
     return api.get<DriverProfile>(`/people/${personId}/driver-profile`);
   },

@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Edit2, Truck } from 'lucide-react';
 import {
   toast, getErrorMessage, Button, Badge, SectionCard, DescriptionList, Skeleton, Stack, Cluster,
-  TextField, DateInput, Checkbox,
+  TextField, DateInput, Checkbox, FileUpload,
 } from '@so360/design-system';
 import EmptyState from './EmptyState';
 import {
@@ -10,6 +10,7 @@ import {
   type DriverDocStatus,
   type DriverIneligibleReason,
   type DriverProfile,
+  type DriverScanKind,
 } from '../services/driverComplianceService';
 
 const STATUS_TONES: Record<DriverDocStatus, 'success' | 'warning' | 'danger' | 'neutral'> = {
@@ -79,7 +80,7 @@ function toForm(data: DriverProfile): FormState {
 
 /**
  * Driver compliance section on the person record: licence classes, licence and
- * medical expiry, scan links and dispatch eligibility. Rendered by
+ * medical expiry, scan uploads and dispatch eligibility. Rendered by
  * PersonDetailPage only when submodule:people:driver_compliance is enabled.
  */
 const PersonDriverSection: React.FC<{ personId: string; readOnly?: boolean }> = ({ personId, readOnly = false }) => {
@@ -88,6 +89,8 @@ const PersonDriverSection: React.FC<{ personId: string; readOnly?: boolean }> = 
   const [loadFailed, setLoadFailed] = useState(false);
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState<DriverScanKind | null>(null);
+  const [uploadError, setUploadError] = useState<Partial<Record<DriverScanKind, string>>>({});
   const [form, setForm] = useState<FormState>(emptyForm);
 
   const load = useCallback(async () => {
@@ -110,6 +113,22 @@ const PersonDriverSection: React.FC<{ personId: string; readOnly?: boolean }> = 
   const startEdit = () => {
     setForm(data ? toForm(data) : emptyForm);
     setEditing(true);
+  };
+
+  const handleScan = async (kind: DriverScanKind, files: File[]) => {
+    const file = files[0];
+    if (!file) return;
+    setUploading(kind);
+    setUploadError(e => ({ ...e, [kind]: undefined }));
+    try {
+      const stored = await driverComplianceApi.uploadScan(personId, kind, file);
+      setForm(f => (kind === 'licence' ? { ...f, licenceFile: stored.file_url } : { ...f, medicalFile: stored.file_url }));
+      toast.success('Scan uploaded');
+    } catch (err) {
+      setUploadError(e => ({ ...e, [kind]: getErrorMessage(err, 'Upload failed') }));
+    } finally {
+      setUploading(null);
+    }
   };
 
   const handleSave = async () => {
@@ -253,11 +272,15 @@ const PersonDriverSection: React.FC<{ personId: string; readOnly?: boolean }> = 
             value={form.licenceExpiry}
             onChange={licenceExpiry => setForm(f => ({ ...f, licenceExpiry }))}
           />
-          <TextField
-            label="Licence scan link"
+          <FileUpload
+            label="Licence scan"
             name="driver-licence-file"
-            value={form.licenceFile}
-            onChange={e => setForm(f => ({ ...f, licenceFile: e.target.value }))}
+            accept=".pdf,image/*"
+            maxSize={20 * 1024 * 1024}
+            disabled={uploading !== null || saving}
+            hint={uploading === 'licence' ? 'Uploading…' : form.licenceFile ? 'Scan on file. Choose a file to replace it.' : 'PDF or image, up to 20 MB'}
+            error={uploadError.licence}
+            onChange={files => void handleScan('licence', files)}
           />
           <DateInput
             label="Medical expiry date"
@@ -265,15 +288,19 @@ const PersonDriverSection: React.FC<{ personId: string; readOnly?: boolean }> = 
             value={form.medicalExpiry}
             onChange={medicalExpiry => setForm(f => ({ ...f, medicalExpiry }))}
           />
-          <TextField
-            label="Medical scan link"
+          <FileUpload
+            label="Medical scan"
             name="driver-medical-file"
-            value={form.medicalFile}
-            onChange={e => setForm(f => ({ ...f, medicalFile: e.target.value }))}
+            accept=".pdf,image/*"
+            maxSize={20 * 1024 * 1024}
+            disabled={uploading !== null || saving}
+            hint={uploading === 'medical' ? 'Uploading…' : form.medicalFile ? 'Scan on file. Choose a file to replace it.' : 'PDF or image, up to 20 MB'}
+            error={uploadError.medical}
+            onChange={files => void handleScan('medical', files)}
           />
           <Cluster justify="end">
             <Button variant="secondary" onClick={() => setEditing(false)} disabled={saving}>Cancel</Button>
-            <Button onClick={() => void handleSave()} disabled={saving}>{saving ? 'Saving…' : 'Save'}</Button>
+            <Button onClick={() => void handleSave()} disabled={saving || uploading !== null}>{saving ? 'Saving…' : 'Save'}</Button>
           </Cluster>
         </Stack>
       )}
