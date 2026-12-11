@@ -64,7 +64,7 @@ describe('Given PersonDriverSection data states', () => {
       eligibility: { eligible: false, reasons: ['LICENCE_EXPIRED'], compliance_checked: true, licence_classes: ['C1'], licence_expiry: '2020-01-01', medical_expiry: '2027-01-01' },
     }));
     render(<PersonDriverSection personId="p1" />);
-    expect(await screen.findByText(/expired/i)).toBeInTheDocument();
+    expect((await screen.findAllByText(/expired/i)).length).toBeGreaterThan(0);
   });
 });
 
