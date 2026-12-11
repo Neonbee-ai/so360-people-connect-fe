@@ -83,6 +83,19 @@ export const DateInput = ({ label, name, value, onChange, hint, error, min, max,
   </div>
 );
 
+// Mirrors Comb FileUpload: label + native file input, onChange receives File[].
+export const FileUpload = ({ label, name, accept, multiple, disabled, required, hint, error, onChange, 'data-testid': testId, 'aria-label': ariaLabel }: any) => (
+  <div>
+    {label ? <label htmlFor={name}>{label}</label> : null}
+    <input
+      type="file" id={name} name={name} accept={accept} multiple={multiple} disabled={disabled} required={required}
+      aria-label={ariaLabel} data-testid={testId} onChange={(e: any) => onChange?.(Array.from(e.target.files ?? []))}
+    />
+    {hint ? <p>{hint}</p> : null}
+    {error ? <p role="alert">{error}</p> : null}
+  </div>
+);
+
 export const SearchInput = ({ value, defaultValue, onChange, onSearch, onClear, placeholder, name, 'data-testid': testId, 'aria-label': ariaLabel }: any) => (
   <>
     <input
