@@ -12,7 +12,7 @@ import {
     FormField, Card, SectionCard, KpiCard, Badge, Avatar, Progress, DescriptionList, Skeleton, Grid, Stack, Cluster,
 } from '@so360/design-system';
 import EmptyState from '../components/EmptyState';
-import { useActivity } from '@so360/shell-context';
+import { useActivity, useShellBridge } from '@so360/shell-context';
 import { usePeopleFormatters } from '../utils/formatters';
 import { peopleApi, allocationsApi } from '../services/peopleService';
 import { timesheetApi } from '../services/timesheetApi';
@@ -30,6 +30,7 @@ import { RecordNotFound, isNotFoundError } from '../components/RecordNotFound';
 const PayrollProfileTab = lazy(() => import('../components/payroll/PayrollProfileTab'));
 const PersonLeaveConfigTab = lazy(() => import('../components/leave/PersonLeaveConfigTab'));
 const PersonOnboardingTab = lazy(() => import('../components/PersonOnboardingTab'));
+const PersonDriverSection = lazy(() => import('../components/PersonDriverSection'));
 const TabFallback = () => <Skeleton lines={4} />;
 
 const PersonDetailPage: React.FC = () => {
@@ -42,6 +43,9 @@ const PersonDetailPage: React.FC = () => {
     const canViewCompensation = useCanViewCompensation();
     // Employees must not be able to grant themselves leave types.
     const canConfigureLeave = useCanConfigureLeave();
+    // Driver compliance renders only when the plan flag is resolved and on (read_only = view only).
+    const shell = useShellBridge();
+    const driverFlagState = shell?.getFeatureState ? shell.getFeatureState('submodule:people:driver_compliance') : 'hidden';
     const [person, setPerson] = useState<Person | null>(null);
     // Attendance for the overview block, composed by GET people/:id/360.
     const [attendance360, setAttendance360] = useState<any>(null);
@@ -524,6 +528,12 @@ const PersonDetailPage: React.FC = () => {
                         </Cluster>
                     )}
                 </SectionCard>
+
+                {id && (driverFlagState === 'enabled' || driverFlagState === 'read_only') && (
+                    <Suspense fallback={<TabFallback />}>
+                        <PersonDriverSection personId={id} readOnly={driverFlagState === 'read_only'} />
+                    </Suspense>
+                )}
 
                 <Card>
                     {/* Overview Tab */}
