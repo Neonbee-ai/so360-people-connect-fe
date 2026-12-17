@@ -1,1 +1,3 @@
-{}
+{
+  "src/pages/people/CreatePersonDrawer.tsx": ["select-entity-list"]
+}
