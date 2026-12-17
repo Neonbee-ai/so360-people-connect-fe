@@ -1,3 +1,4 @@
 {
-  "src/pages/people/CreatePersonDrawer.tsx": ["select-entity-list"]
+  "src/pages/people/CreatePersonDrawer.tsx": ["select-entity-list"],
+  "src/pages/people/EditPersonDrawer.tsx": ["select-entity-list"]
 }
