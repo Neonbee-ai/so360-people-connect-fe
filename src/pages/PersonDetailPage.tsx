@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, Suspense, lazy } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import {
     Mail, Phone, Calendar, DollarSign, Clock, Target, MapPin,
@@ -6,16 +6,13 @@ import {
     Wallet, ClipboardCheck, CalendarDays,
 } from 'lucide-react';
 import StatusBadge from '../components/StatusBadge';
-import PayrollProfileTab from '../components/payroll/PayrollProfileTab';
-import PersonLeaveConfigTab from '../components/leave/PersonLeaveConfigTab';
-import PersonOnboardingTab from '../components/PersonOnboardingTab';
 import Modal from '../components/Modal';
 import {
     toast, Select, DetailPageTemplate, Button, IconButton, TextField, NumberInput, DateInput, Checkbox,
     FormField, Card, SectionCard, KpiCard, Badge, Avatar, Progress, DescriptionList, Skeleton, Grid, Stack, Cluster,
 } from '@so360/design-system';
 import EmptyState from '../components/EmptyState';
-import { useActivity } from '@so360/shell-context';
+import { useActivity, useShellBridge } from '@so360/shell-context';
 import { usePeopleFormatters } from '../utils/formatters';
 import { peopleApi, allocationsApi } from '../services/peopleService';
 import { timesheetApi } from '../services/timesheetApi';
@@ -29,6 +26,13 @@ import { useCanConfigureLeave } from '../hooks/useCanConfigureLeave';
 import type { Person, Allocation, PersonRole } from '../types/people';
 import { RecordNotFound, isNotFoundError } from '../components/RecordNotFound';
 
+// Non-default tabs load on demand: the Overview tab is what the route opens on.
+const PayrollProfileTab = lazy(() => import('../components/payroll/PayrollProfileTab'));
+const PersonLeaveConfigTab = lazy(() => import('../components/leave/PersonLeaveConfigTab'));
+const PersonOnboardingTab = lazy(() => import('../components/PersonOnboardingTab'));
+const PersonDriverSection = lazy(() => import('../components/PersonDriverSection'));
+const TabFallback = () => <Skeleton lines={4} />;
+
 const PersonDetailPage: React.FC = () => {
     const { id } = useParams<{ id: string }>();
     const navigate = useNavigate();
@@ -39,7 +43,12 @@ const PersonDetailPage: React.FC = () => {
     const canViewCompensation = useCanViewCompensation();
     // Employees must not be able to grant themselves leave types.
     const canConfigureLeave = useCanConfigureLeave();
+    // Driver compliance renders only when the plan flag is resolved and on (read_only = view only).
+    const shell = useShellBridge();
+    const driverFlagState = shell?.getFeatureState ? shell.getFeatureState('submodule:people:driver_compliance') : 'hidden';
     const [person, setPerson] = useState<Person | null>(null);
+    // Attendance for the overview block, composed by GET people/:id/360.
+    const [attendance360, setAttendance360] = useState<any>(null);
     const [allocations, setAllocations] = useState<Allocation[]>([]);
     const [timeEntries, setTimeEntries] = useState<TimesheetEntry[]>([]);
     // Time entries come from the Timesheets module over a bridge that can be down
@@ -91,6 +100,22 @@ const PersonDetailPage: React.FC = () => {
                 setLoadError('not_found');
                 setLoading(false);
                 return;
+            }
+
+            // Attendance block: additive and non-blocking — a 360 that cannot be
+            // served must not stop the record itself from rendering. Guarded on
+            // the method's existence because specs mock peopleApi partially;
+            // calling a missing method threw inside the load path and took the
+            // whole record down with it.
+            const loadAttendance = (peopleApi as any)?.getEmployee360;
+            if (typeof loadAttendance === 'function') {
+                Promise.resolve(loadAttendance(personData.id))
+                    .then((res: any) => {
+                        if (!cancelled) setAttendance360(res?.panels?.attendance ?? null);
+                    })
+                    .catch(() => {
+                        if (!cancelled) setAttendance360({ available: false });
+                    });
             }
             setPerson(personData);
 
@@ -504,12 +529,39 @@ const PersonDetailPage: React.FC = () => {
                     )}
                 </SectionCard>
 
+                {id && (driverFlagState === 'enabled' || driverFlagState === 'read_only') && (
+                    <Suspense fallback={<TabFallback />}>
+                        <PersonDriverSection personId={id} readOnly={driverFlagState === 'read_only'} />
+                    </Suspense>
+                )}
+
                 <Card>
                     {/* Overview Tab */}
                     {activeTab === 'overview' && (
                         <Stack gap="tight">
                             <p className="text-nb-body text-fg-muted">This is the overview of {person.full_name || 'this person'}'s profile.</p>
                             <p className="text-nb-body text-fg-muted">Use the tabs above to view allocations, time entries, employment history, rate changes, and goals.</p>
+
+                            {/* Attendance on the record itself — the "where do I see
+                                this person's attendance" question, answered without
+                                leaving the profile. Composed by GET people/:id/360
+                                (last 30 days); ids only, nothing copied. */}
+                            {attendance360?.available !== false && (
+                                <div className="mt-4">
+                                    <p className="mb-2 text-nb-label text-fg">Attendance — last 30 days</p>
+                                    <Grid gap="md">
+                                        <KpiCard label="Days recorded" value={attendance360?.days ?? 0} />
+                                        <KpiCard label="Present" value={attendance360?.present ?? 0} />
+                                        <KpiCard label="Absent" value={attendance360?.absent ?? 0} />
+                                        <KpiCard label="Hours" value={attendance360?.hours ?? 0} />
+                                    </Grid>
+                                    <p className="mt-2 text-nb-caption text-fg-subtle">
+                                        {attendance360?.late
+                                            ? `${attendance360.late} late arrival${attendance360.late === 1 ? '' : 's'} in this period.`
+                                            : 'No late arrivals in this period.'}
+                                    </p>
+                                </div>
+                            )}
                         </Stack>
                     )}
 
@@ -679,21 +731,31 @@ const PersonDetailPage: React.FC = () => {
                     )}
 
                     {/* Onboarding Tab */}
-                    {activeTab === 'onboarding' && id && <PersonOnboardingTab personId={id} />}
+                    {activeTab === 'onboarding' && id && (
+                        <Suspense fallback={<TabFallback />}>
+                            <PersonOnboardingTab personId={id} />
+                        </Suspense>
+                    )}
 
                     {/* Leave Configuration Tab — which leave types apply to this
                         employee, and whether each came from their employment type
                         or was set for them specifically. */}
                     {activeTab === 'leave' && id && (
-                        <PersonLeaveConfigTab
-                            personId={id}
-                            employmentTypeLabel={person?.employment_type ?? null}
-                            canEdit={canConfigureLeave}
-                        />
+                        <Suspense fallback={<TabFallback />}>
+                            <PersonLeaveConfigTab
+                                personId={id}
+                                employmentTypeLabel={person?.employment_type ?? null}
+                                canEdit={canConfigureLeave}
+                            />
+                        </Suspense>
                     )}
 
                     {/* Payroll Tab */}
-                    {activeTab === 'payroll' && person && <PayrollProfileTab person={person} />}
+                    {activeTab === 'payroll' && person && (
+                        <Suspense fallback={<TabFallback />}>
+                            <PayrollProfileTab person={person} />
+                        </Suspense>
+                    )}
 
                     {/* Goals Tab */}
                     {activeTab === 'goals' && (
